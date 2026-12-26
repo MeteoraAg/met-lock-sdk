@@ -1,195 +1,146 @@
 import {
-  addExtraAccountMetasForExecute,
-  createAssociatedTokenAccountIdempotentInstruction,
-  createCloseAccountInstruction,
-  getAccount,
-  getAssociatedTokenAddressSync,
-  getMint,
-  getTransferHook,
-  NATIVE_MINT,
-  TOKEN_2022_PROGRAM_ID,
-  TOKEN_PROGRAM_ID,
-  TokenAccountNotFoundError,
-  TokenInvalidAccountOwnerError,
-} from "@solana/spl-token";
+  AccountRole,
+  fetchEncodedAccount,
+  type Address,
+  type Instruction,
+  type TransactionSigner,
+} from "@solana/kit";
+import { getTransferSolInstruction } from "@solana-program/system";
 import {
-  AccountMeta,
-  Connection,
-  PublicKey,
-  SystemProgram,
-  TransactionInstruction,
-} from "@solana/web3.js";
-import {
-  OptionRemainingAccountsInfoData,
-  RemainingAccountsAnchorType,
-  RemainingAccountsSliceData,
-  RemainingAccountsType,
-  TokenType,
-} from "../types";
+  findAssociatedTokenPda,
+  getCloseAccountInstruction,
+  getCreateAssociatedTokenIdempotentInstruction,
+  getSyncNativeInstructionDataEncoder,
+  getTokenDecoder,
+  TOKEN_2022_PROGRAM_ADDRESS,
+  TOKEN_PROGRAM_ADDRESS,
+} from "@solana-program/token-2022";
+import { NATIVE_MINT } from "../constants";
+import { TokenType, type LockRpc } from "../types";
 
-export function getTokenProgram(tokenFlag: TokenType): PublicKey {
-  return tokenFlag === TokenType.SPL ? TOKEN_PROGRAM_ID : TOKEN_2022_PROGRAM_ID;
-}
-
-export const getOrCreateATAInstruction = async (
-  connection: Connection,
-  tokenMint: PublicKey,
-  owner: PublicKey,
-  payer: PublicKey,
-  allowOwnerOffCurve = true,
-  tokenProgram: PublicKey
-): Promise<{ ataPubkey: PublicKey; ix?: TransactionInstruction }> => {
-  const toAccount = getAssociatedTokenAddressSync(
-    tokenMint,
-    owner,
-    allowOwnerOffCurve,
-    tokenProgram
-  );
-
-  try {
-    await getAccount(connection, toAccount);
-    return { ataPubkey: toAccount, ix: undefined };
-  } catch (e) {
-    if (
-      e instanceof TokenAccountNotFoundError ||
-      e instanceof TokenInvalidAccountOwnerError
-    ) {
-      const ix = createAssociatedTokenAccountIdempotentInstruction(
-        payer,
-        toAccount,
-        owner,
-        tokenMint,
-        tokenProgram
-      );
-
-      return { ataPubkey: toAccount, ix };
-    } else {
-      /* handle error */
-      console.error("Error::getOrCreateATAInstruction", e);
-      throw e;
-    }
-  }
+export type TokenAccount = {
+  address: Address;
+  /** Instructions that run before and after the one that uses the account. */
+  before: Instruction[];
+  after: Instruction[];
 };
 
-export function wrapSOLInstruction(
-  from: PublicKey,
-  to: PublicKey,
-  amount: bigint
-): TransactionInstruction[] {
+export function getTokenProgram(tokenProgramFlag: TokenType): Address {
+  return tokenProgramFlag === TokenType.SPL
+    ? TOKEN_PROGRAM_ADDRESS
+    : TOKEN_2022_PROGRAM_ADDRESS;
+}
+
+export async function findTokenAccount(
+  mint: Address,
+  owner: Address,
+  tokenProgram: Address,
+): Promise<Address> {
+  const [tokenAccount] = await findAssociatedTokenPda({
+    mint,
+    owner,
+    tokenProgram,
+  });
+  return tokenAccount;
+}
+
+/**
+ * The associated token account of `owner`, created when missing. When `signer`
+ * is the owner, a wrapped SOL account is closed after, so the owner gets SOL.
+ */
+export async function receivingTokenAccount(params: {
+  mint: Address;
+  owner: Address;
+  tokenProgram: Address;
+  payer: TransactionSigner;
+  signer?: TransactionSigner;
+}): Promise<TokenAccount> {
+  const { mint, owner, tokenProgram, payer, signer } = params;
+  const address = await findTokenAccount(mint, owner, tokenProgram);
+  return {
+    address,
+    before: [
+      getCreateAssociatedTokenIdempotentInstruction({
+        payer,
+        ata: address,
+        owner,
+        mint,
+        tokenProgram,
+      }),
+    ],
+    after:
+      mint === NATIVE_MINT && signer?.address === owner
+        ? [unwrapSol(address, signer)]
+        : [],
+  };
+}
+
+/**
+ * The associated token account `owner` deposits `amount` from. For native SOL
+ * it is topped up to `amount` before and closed after. Any other token has to
+ * be in the account already.
+ */
+export async function fundingTokenAccount(
+  rpc: LockRpc,
+  params: {
+    mint: Address;
+    owner: TransactionSigner;
+    tokenProgram: Address;
+    payer: TransactionSigner;
+    amount: bigint;
+  },
+): Promise<TokenAccount> {
+  const { mint, owner, tokenProgram, payer, amount } = params;
+  if (mint !== NATIVE_MINT) {
+    const address = await findTokenAccount(mint, owner.address, tokenProgram);
+    return { address, before: [], after: [] };
+  }
+
+  const wrapped = await receivingTokenAccount({
+    mint,
+    owner: owner.address,
+    tokenProgram,
+    payer,
+    signer: owner,
+  });
+  const account = await fetchEncodedAccount(rpc, wrapped.address);
+  const balance =
+    account.exists && account.programAddress === tokenProgram
+      ? getTokenDecoder().decode(account.data).amount
+      : 0n;
+  if (amount > balance) {
+    wrapped.before.push(...wrapSol(owner, wrapped.address, amount - balance));
+  }
+  return wrapped;
+}
+
+function wrapSol(
+  owner: TransactionSigner,
+  tokenAccount: Address,
+  amount: bigint,
+): Instruction[] {
   return [
-    SystemProgram.transfer({
-      fromPubkey: from,
-      toPubkey: to,
-      lamports: amount,
+    getTransferSolInstruction({
+      source: owner,
+      destination: tokenAccount,
+      amount,
     }),
-    new TransactionInstruction({
-      keys: [
-        {
-          pubkey: to,
-          isSigner: false,
-          isWritable: true,
-        },
-      ],
-      data: Buffer.from(new Uint8Array([17])),
-      programId: TOKEN_PROGRAM_ID,
-    }),
+    // The client's SyncNative builder adds the rent sysvar, which the SPL
+    // Token program does not read.
+    {
+      programAddress: TOKEN_PROGRAM_ADDRESS,
+      accounts: [{ address: tokenAccount, role: AccountRole.WRITABLE }],
+      data: getSyncNativeInstructionDataEncoder().encode({}),
+    },
   ];
 }
 
-export function unwrapSOLInstruction(
-  owner: PublicKey,
-  receiver: PublicKey,
-  allowOwnerOffCurve = true
-): TransactionInstruction | null {
-  const wSolATAAccount = getAssociatedTokenAddressSync(
-    NATIVE_MINT,
-    owner,
-    allowOwnerOffCurve
+function unwrapSol(
+  tokenAccount: Address,
+  owner: TransactionSigner,
+): Instruction {
+  return getCloseAccountInstruction(
+    { account: tokenAccount, destination: owner.address, owner },
+    { programAddress: TOKEN_PROGRAM_ADDRESS },
   );
-  if (wSolATAAccount) {
-    const closedWrappedSolInstruction = createCloseAccountInstruction(
-      wSolATAAccount,
-      receiver,
-      owner,
-      [],
-      TOKEN_PROGRAM_ID
-    );
-    return closedWrappedSolInstruction;
-  }
-  return null;
-}
-
-export class TokenExtensionUtil {
-  public static async getExtraAccountMetasForTransferHook(
-    connection: Connection,
-    tokenMint: PublicKey,
-    source: PublicKey,
-    destination: PublicKey,
-    owner: PublicKey,
-    tokenProgram: PublicKey
-  ): Promise<AccountMeta[] | undefined> {
-    let mint = await getMint(connection, tokenMint, "confirmed", tokenProgram);
-    const transferHook = getTransferHook(mint);
-
-    if (!transferHook) return undefined;
-
-    const instruction = new TransactionInstruction({
-      programId: TOKEN_2022_PROGRAM_ID,
-      keys: [
-        { pubkey: source, isSigner: false, isWritable: false },
-        {
-          pubkey: tokenMint,
-          isSigner: false,
-          isWritable: false,
-        },
-        { pubkey: destination, isSigner: false, isWritable: false },
-        { pubkey: owner, isSigner: false, isWritable: false },
-        { pubkey: owner, isSigner: false, isWritable: false },
-      ],
-    });
-
-    // Note:
-    await addExtraAccountMetasForExecute(
-      connection,
-      instruction,
-      transferHook.programId,
-      source,
-      tokenMint,
-      destination,
-      owner,
-      0, // extra account must not depend on the amount (the amount will be changed due to slippage)
-      "confirmed"
-    );
-
-    const extraAccountMetas = instruction.keys.slice(5);
-    return extraAccountMetas.length > 0 ? extraAccountMetas : undefined;
-  }
-}
-
-export class RemainingAccountsBuilder {
-  private remainingAccounts: AccountMeta[] = [];
-  private slices: RemainingAccountsSliceData[] = [];
-
-  constructor() {}
-
-  addSlice(
-    accountsType: RemainingAccountsType,
-    accounts?: AccountMeta[]
-  ): this {
-    if (!accounts || accounts.length === 0) return this;
-
-    this.slices.push({
-      accountsType: { [accountsType]: {} } as RemainingAccountsAnchorType,
-      length: accounts.length,
-    });
-    this.remainingAccounts.push(...accounts);
-
-    return this;
-  }
-
-  build(): [OptionRemainingAccountsInfoData, AccountMeta[] | undefined] {
-    return this.slices.length === 0
-      ? [null, undefined]
-      : [{ slices: this.slices }, this.remainingAccounts];
-  }
 }

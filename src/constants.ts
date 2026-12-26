@@ -1,17 +1,7 @@
-import { PublicKey } from "@solana/web3.js";
+import { address } from "@solana/kit";
 
-export const LOCK_PROGRAM_ID = new PublicKey(
-  "LocpQgucEQHbqNABEYvBvwoxCPsSbG91A1QaQhQQqjn"
+export const NATIVE_MINT = address(
+  "So11111111111111111111111111111111111111112",
 );
 
-export const MEMO_PROGRAM_ID = new PublicKey(
-  "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr"
-);
-
-export const ESCROW_SEED = "escrow";
-
-export const ESCROW_METADATA_SEED = "escrow_metadata";
-
-export const ROOT_ESCROW_SEED = "root_escrow";
-
-export const BASE_SEED = "base";
+export const MAX_U64 = 2n ** 64n - 1n;
