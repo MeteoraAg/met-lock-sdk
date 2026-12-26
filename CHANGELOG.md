@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `LockClient` covers every instruction of the program. New are `cancelVestingEscrow`, `closeVestingEscrow`, `updateVestingEscrowRecipient`, `createVestingEscrow` and `claim` for SPL Token mints, and `createRootEscrow`, `fundRootEscrow` and `createVestingEscrowFromRoot` for batches of locks.
-- Added `createRootEscrowTree`, which builds the Merkle root, the proofs and the limits of a root escrow from a list of locks. It rejects a list with a lock that could never be opened.
+- Added `createRootEscrowTree`, which builds the Merkle root, the proofs and the limits of a root escrow from a list of locks. It rejects a list with a lock that could never be opened, and one that adds up to 0 or more than a u64.
 - Added the readers `getEscrows`, which filters locks by creator, recipient and mint, and `getEscrowMetadata`.
 - Added `getUnlockedAmount` and `getClaimableAmount`, and `getTransferHookAccounts` for callers that build their own instructions.
 - Added a client generated from the IDL with Codama, exported next to `LockClient`. For each instruction of the program it has a builder and a parser (`get<Name>Instruction`, `parse<Name>Instruction`), for each account a decoder and fetchers (`decode<Name>`, `fetch<Name>`, `fetchAll<Name>`), and for each event a decoder (`get<Name>EventDecoder`), with the program's errors as `LOCKER_ERROR__<NAME>`.

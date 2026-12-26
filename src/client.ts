@@ -403,6 +403,11 @@ export class LockClient {
       root,
       version = 0,
     } = params;
+    // The encoder would pad or cut any other length into a root without proofs.
+    if (root.length !== 32) {
+      throw new Error(`A Merkle root has 32 bytes, not ${root.length}`);
+    }
+
     return {
       instructions: [
         await getCreateRootEscrowInstructionAsync({

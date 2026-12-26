@@ -6,6 +6,7 @@ import {
   type Address,
   type ReadonlyUint8Array,
 } from "@solana/kit";
+import { MAX_U64 } from "../constants";
 import {
   CancelMode,
   UpdateRecipientMode,
@@ -86,9 +87,9 @@ function findScheduleError(schedule: VestingSchedule): string | undefined {
  * The Merkle root and proofs for a root escrow that opens `locks`. The last
  * node of an odd level is paired with itself.
  *
- * @throws if `locks` is empty, names a recipient twice or has an invalid
- * schedule. The program could not open such a lock, and tokens leave a root
- * escrow only when a lock is opened.
+ * @throws if `locks` is empty, names a recipient twice, has an invalid schedule
+ * or adds up to 0 or more than a u64. The program refuses such a root or lock,
+ * and tokens leave a root escrow only when a lock is opened.
  */
 export async function createRootEscrowTree(
   locks: readonly RootEscrowLock[],
@@ -108,6 +109,22 @@ export async function createRootEscrowTree(
     }
   }
 
+  const maxClaimAmount = locks.reduce(
+    (total, lock) =>
+      total +
+      calculateTotalLockedVestingAmount(
+        lock.cliffUnlockAmount,
+        lock.amountPerPeriod,
+        lock.numberOfPeriod,
+      ),
+    0n,
+  );
+  if (maxClaimAmount === 0n || maxClaimAmount > MAX_U64) {
+    throw new Error(
+      `The locks add up to ${maxClaimAmount}, not to an amount from 1 to ${MAX_U64}`,
+    );
+  }
+
   const proofs: ReadonlyUint8Array[][] = locks.map(() => []);
   let level = await Promise.all(locks.map(hashLock));
   for (let depth = 0; level.length > 1; depth++) {
@@ -122,16 +139,7 @@ export async function createRootEscrowTree(
 
   return {
     root: level[0],
-    maxClaimAmount: locks.reduce(
-      (total, lock) =>
-        total +
-        calculateTotalLockedVestingAmount(
-          lock.cliffUnlockAmount,
-          lock.amountPerPeriod,
-          lock.numberOfPeriod,
-        ),
-      0n,
-    ),
+    maxClaimAmount,
     maxEscrow: BigInt(locks.length),
     proofs,
   };

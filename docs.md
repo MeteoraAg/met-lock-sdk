@@ -187,12 +187,14 @@ import {
 } from "@meteora-ag/met-lock-sdk";
 
 const escrow = address("ESCROW_ADDRESS");
+const escrowToken = address("ESCROW_TOKEN_ACCOUNT_ADDRESS");
 const recipientToken = address("RECIPIENT_TOKEN_ACCOUNT_ADDRESS");
 
 const escrows = await fetchAllVestingEscrow(rpc, [escrow]);
 
 const instruction = await getClaimInstructionAsync({
   escrow,
+  escrowToken,
   recipient: wallet,
   recipientToken,
   maxAmount: 1_000_000n,
@@ -208,6 +210,8 @@ if (identifyLockerInstruction(instruction) === LockerInstruction.Claim) {
 - A `get<Name>InstructionAsync` builder fills in the addresses it can derive,
   such as PDAs and some token accounts. A `get<Name>Instruction` builder is
   synchronous and takes every account that has no fixed address.
+- `create_vesting_escrow` and `claim` have no mint account, so their builders
+  take `escrowToken`: the escrow's associated token account.
 - Generated builders read nothing and create no token accounts.
 - Transfer hook accounts are not part of an input. See
   [getTransferHookAccounts](#gettransferhookaccounts).
@@ -740,6 +744,7 @@ const { root, maxClaimAmount, maxEscrow, proofs } = await createRootEscrowTree([
 - Throws when `locks` is empty, names a recipient twice or has a schedule the
   program refuses, such as a `cliffTime` before `vestingStartTime`. Such a lock
   could never be opened, and its tokens would stay in the root escrow.
+- Throws when the locks add up to 0 or to more than a `u64`.
 
 ---
 
@@ -816,6 +821,7 @@ const rootEscrow = await deriveRootEscrow(base.address, tokenMint);
 
 - The root escrow is at `deriveRootEscrow(base.address, tokenMint, version)`.
 - The root and the limits cannot be changed.
+- Throws when `root` is not 32 bytes long.
 - `creator` does not sign. It gets the creator permissions of every lock of the
   batch.
 - Fails with `InvalidParams` when `maxClaimAmount` or `maxEscrow` is 0, and with
@@ -1227,7 +1233,8 @@ timestamp: number | bigint; // Unix time in seconds
 
 **Returns**
 
-The unlocked amount minus `totalClaimedAmount`. A cancelled lock returns 0.
+The unlocked amount minus `totalClaimedAmount`. A cancelled lock returns 0, and
+so does a `timestamp` at which less was unlocked than is claimed by now.
 
 **Example**
 
@@ -1494,8 +1501,8 @@ precision.
 
 `LockClient` throws an `Error` when a builder or a state function finds no
 vesting escrow or root escrow at an address. `createRootEscrowTree` throws an
-`Error` for a list it cannot use. A failed transaction carries one of the
-program's error codes.
+`Error` for a list it cannot use, and `createRootEscrow` for a root that is not
+32 bytes long. A failed transaction carries one of the program's error codes.
 
 **Example**
 

@@ -36,12 +36,16 @@ export function getUnlockedAmount(
   return escrow.cliffUnlockAmount + periods * escrow.amountPerPeriod;
 }
 
-/** The amount the recipient can claim at `timestamp`. A cancelled escrow has none. */
+/**
+ * The amount the recipient can claim at `timestamp`. It is 0 for a cancelled
+ * escrow, and when more is claimed already than was unlocked at `timestamp`.
+ */
 export function getClaimableAmount(
   escrow: VestingEscrow,
   timestamp: number | bigint,
 ): bigint {
-  return escrow.cancelledAt === 0n
-    ? getUnlockedAmount(escrow, timestamp) - escrow.totalClaimedAmount
+  const unlocked = getUnlockedAmount(escrow, timestamp);
+  return escrow.cancelledAt === 0n && unlocked > escrow.totalClaimedAmount
+    ? unlocked - escrow.totalClaimedAmount
     : 0n;
 }

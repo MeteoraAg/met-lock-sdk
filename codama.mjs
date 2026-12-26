@@ -19,6 +19,12 @@ import {
 const root = fileURLToPath(new URL(".", import.meta.url));
 const idl = JSON.parse(readFileSync(`${root}src/idl/idl.json`, "utf8"));
 
+// The IDL derives the `escrow_token` of `claim` from the mint stored in the
+// escrow. Codama would derive it from the address of the escrow instead, so the
+// caller passes it.
+const claim = idl.instructions.find(({ name }) => name === "claim");
+delete claim.accounts.find(({ name }) => name === "escrow_token").pda;
+
 const codama = createFromRoot(rootNodeFromAnchorWithoutDefaultVisitor(idl));
 codama.update(extractPdasVisitor());
 codama.update(deduplicateIdenticalDefinedTypesVisitor());
