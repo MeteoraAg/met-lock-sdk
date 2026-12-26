@@ -113,120 +113,14 @@
                     "docs": [
                         "Creator Token Account."
                     ],
-                    "writable": true,
-                    "pda": {
-                        "seeds": [
-                            {
-                                "kind": "account",
-                                "path": "escrow"
-                            },
-                            {
-                                "kind": "account",
-                                "path": "token_program"
-                            },
-                            {
-                                "kind": "account",
-                                "path": "token_mint"
-                            }
-                        ],
-                        "program": {
-                            "kind": "const",
-                            "value": [
-                                140,
-                                151,
-                                37,
-                                143,
-                                78,
-                                36,
-                                137,
-                                241,
-                                187,
-                                61,
-                                16,
-                                41,
-                                20,
-                                142,
-                                13,
-                                131,
-                                11,
-                                90,
-                                19,
-                                153,
-                                218,
-                                255,
-                                16,
-                                132,
-                                4,
-                                142,
-                                123,
-                                216,
-                                219,
-                                233,
-                                248,
-                                89
-                            ]
-                        }
-                    }
+                    "writable": true
                 },
                 {
                     "name": "recipient_token",
                     "docs": [
                         "Receipient Token Account."
                     ],
-                    "writable": true,
-                    "pda": {
-                        "seeds": [
-                            {
-                                "kind": "account",
-                                "path": "escrow"
-                            },
-                            {
-                                "kind": "account",
-                                "path": "token_program"
-                            },
-                            {
-                                "kind": "account",
-                                "path": "token_mint"
-                            }
-                        ],
-                        "program": {
-                            "kind": "const",
-                            "value": [
-                                140,
-                                151,
-                                37,
-                                143,
-                                78,
-                                36,
-                                137,
-                                241,
-                                187,
-                                61,
-                                16,
-                                41,
-                                20,
-                                142,
-                                13,
-                                131,
-                                11,
-                                90,
-                                19,
-                                153,
-                                218,
-                                255,
-                                16,
-                                132,
-                                4,
-                                142,
-                                123,
-                                216,
-                                219,
-                                233,
-                                248,
-                                89
-                            ]
-                        }
-                    }
+                    "writable": true
                 },
                 {
                     "name": "rent_receiver",
@@ -1198,6 +1092,10 @@
                 },
                 {
                     "name": "base",
+                    "docs": [
+                        "Base account for deriving escrow PDA and enforcing uniqueness."
+                    ],
+                    "writable": true,
                     "pda": {
                         "seeds": [
                             {
@@ -2054,6 +1952,19 @@
     ],
     "accounts": [
         {
+            "name": "Marker",
+            "discriminator": [
+                190,
+                81,
+                208,
+                182,
+                158,
+                86,
+                51,
+                154
+            ]
+        },
+        {
             "name": "RootEscrow",
             "discriminator": [
                 253,
@@ -2766,6 +2677,17 @@
                         "type": "pubkey"
                     }
                 ]
+            }
+        },
+        {
+            "name": "Marker",
+            "serialization": "bytemuck",
+            "repr": {
+                "kind": "c"
+            },
+            "type": {
+                "kind": "struct",
+                "fields": []
             }
         },
         {
