@@ -5,6 +5,7 @@ import {
   createTransactionMessage,
   generateKeyPairSigner,
   lamports,
+  partiallySignTransactionMessageWithSigners,
   pipe,
   setTransactionMessageFeePayerSigner,
   setTransactionMessageLifetimeUsingBlockhash,
@@ -59,8 +60,10 @@ export async function send(
   svm: LiteSVM,
   instructions: readonly Instruction[],
   feePayer: TransactionSigner,
+  // The partial one is for a signer that cannot sign, on an svm without signature checks.
+  sign: typeof partiallySignTransactionMessageWithSigners = signTransactionMessageWithSigners,
 ): Promise<TransactionMetadata> {
-  const transaction = await signTransactionMessageWithSigners(
+  const transaction = await sign(
     pipe(
       createTransactionMessage({ version: 0 }),
       (m) => setTransactionMessageFeePayerSigner(feePayer, m),
@@ -79,6 +82,10 @@ export async function send(
   }
   return result;
 }
+
+export const ANCHOR_CONSTRAINT_HAS_ONE = 2001;
+export const ANCHOR_ACCOUNT_NOT_INITIALIZED = 3012;
+export const SYSTEM_ERROR_ACCOUNT_ALREADY_IN_USE = 0;
 
 /** Expects the transaction to fail with a custom program error. */
 export async function expectError(

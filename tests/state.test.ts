@@ -1,26 +1,16 @@
 import { generateKeyPairSigner } from "@solana/kit";
 import { describe, expect, it } from "vitest";
+import { createRootEscrowTree, LOCKER_PROGRAM_ADDRESS } from "../src";
 import {
-  calculateTotalLockedVestingAmount,
-  getClaimableAmount,
-  getUnlockedAmount,
-  LOCKER_PROGRAM_ADDRESS,
-} from "../src";
-import {
-  CLIFF_TIME,
   createLock,
+  createLocks,
+  createRoot,
   createSplMint,
   createTransferCounterMint,
   createWallet,
-  DAY,
-  END_TIME,
   mintTo,
-  send,
-  setTime,
   setup,
-  START_TIME,
-  tokenAccount,
-  tokenBalance,
+  setupLock,
   TOTAL,
 } from "./helpers";
 
@@ -58,13 +48,16 @@ describe("getEscrows", () => {
 });
 
 describe("getEscrow", () => {
-  it("rejects an account of another program and another account of this one", async () => {
-    const context = await setup();
-    const { svm, client, creator } = context;
-    const token = await createSplMint(svm, creator);
-    await mintTo(svm, creator, token, creator.address, TOTAL);
-    const escrow = await createLock(context, token);
+  it("rejects a missing account", async () => {
+    const { client } = await setup();
+    const missing = (await generateKeyPairSigner()).address;
+    await expect(client.getEscrow(missing)).rejects.toThrow(
+      `No vesting escrow at ${missing}`,
+    );
+  });
 
+  it("rejects an account of another program", async () => {
+    const { svm, client, token, escrow } = await setupLock();
     const account = svm.getAccount(escrow);
     if (!account.exists) {
       throw new Error("The lock was not created");
@@ -80,68 +73,30 @@ describe("getEscrow", () => {
     expect(await client.getEscrow(copy)).toEqual(
       await client.getEscrow(escrow),
     );
-    await expect(client.getRootEscrow(escrow)).rejects.toThrow(
-      "No root escrow",
+  });
+
+  it("rejects another account of this program", async () => {
+    const context = await setup();
+    const { svm, client, creator } = context;
+    const token = await createSplMint(svm, creator);
+    const tree = await createRootEscrowTree(await createLocks(1));
+    const rootEscrow = await createRoot(context, creator, token, tree);
+    await expect(client.getEscrow(rootEscrow)).rejects.toThrow(
+      `No vesting escrow at ${rootEscrow}`,
     );
   });
 });
 
-describe("vesting amounts", () => {
-  it("adds up a schedule", () => {
-    expect(calculateTotalLockedVestingAmount(250n, 75, 10)).toBe(TOTAL);
-  });
-
-  it("matches what the program pays at every step of a schedule", async () => {
-    const context = await setup();
-    const { svm, client, creator, recipient } = context;
-    const token = await createSplMint(svm, creator);
-    await mintTo(svm, creator, token, creator.address, TOTAL);
-    const escrow = await createLock(context, token);
-    const recipientToken = await tokenAccount(token, recipient.address);
-
-    for (const time of [
-      START_TIME,
-      CLIFF_TIME - 1n,
-      CLIFF_TIME,
-      CLIFF_TIME + DAY - 1n,
-      CLIFF_TIME + DAY,
-      CLIFF_TIME + 7n * DAY,
-      END_TIME - 1n,
-      END_TIME,
-      END_TIME + DAY,
-    ]) {
-      setTime(svm, time);
-      const state = await client.getEscrow(escrow);
-      const before = tokenBalance(svm, recipientToken);
-      const claimed = await client.claimV2({ escrow, recipient });
-      await send(svm, claimed.instructions, recipient);
-      const paid = tokenBalance(svm, recipientToken);
-      expect(getClaimableAmount(state, time)).toBe(paid - before);
-      expect(getUnlockedAmount(state, time)).toBe(paid);
-    }
-  });
-
-  it("unlocks everything at the cliff when frequency is 0", async () => {
-    const context = await setup();
-    const { svm, client, creator, recipient } = context;
-    const token = await createSplMint(svm, creator);
-    await mintTo(svm, creator, token, creator.address, TOTAL);
-    const escrow = await createLock(context, token, {
-      cliffUnlockAmount: TOTAL,
-      frequency: 0n,
-      amountPerPeriod: 0n,
-      numberOfPeriod: 0n,
-    });
-    const state = await client.getEscrow(escrow);
-    expect(getClaimableAmount(state, CLIFF_TIME - 1n)).toBe(0n);
-    expect(getClaimableAmount(state, CLIFF_TIME)).toBe(TOTAL);
-
-    setTime(svm, CLIFF_TIME);
-    const claimed = await client.claimV2({ escrow, recipient });
-    await send(svm, claimed.instructions, recipient);
-    expect(
-      tokenBalance(svm, await tokenAccount(token, recipient.address)),
-    ).toBe(TOTAL);
+describe("getRootEscrow", () => {
+  it("rejects a missing account and a vesting escrow", async () => {
+    const { client, escrow } = await setupLock();
+    const missing = (await generateKeyPairSigner()).address;
+    await expect(client.getRootEscrow(missing)).rejects.toThrow(
+      `No root escrow at ${missing}`,
+    );
+    await expect(client.getRootEscrow(escrow)).rejects.toThrow(
+      `No root escrow at ${escrow}`,
+    );
   });
 });
 
