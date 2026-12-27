@@ -36,3 +36,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** Removed `createLockProgram`, the `LockProgram` type and the `program` property of the client. The client has `rpc`.
 - **Breaking:** Removed `getAccountData`, `encodeU64`, `getOrCreateATAInstruction`, `wrapSOLInstruction`, `unwrapSOLInstruction`, `TokenExtensionUtil`, `RemainingAccountsBuilder`, `MEMO_PROGRAM_ID`, the PDA seed constants, the enum `RemainingAccountsType` and the types `EscrowWithMetadata`, `OptionRemainingAccountsInfoData`, `RemainingAccountsAnchorType`, `RemainingAccountsInfoData` and `RemainingAccountsSliceData`.
 - Removed the dependencies `@solana/web3.js`, `@coral-xyz/anchor`, `@solana/spl-token`, `bn.js` and `decimal.js`, and the peer dependency `typescript`.
+
+## @meteora-ag/met-lock-sdk [1.0.1]
+
+### Added
+
+- `createVestingEscrowV2` takes `isSenderMultiSig`, which allows a program-owned sender such as a multisig vault.
+
+## @meteora-ag/met-lock-sdk [1.0.0]
+
+### Added
+
+- `LockClient` with `createVestingEscrowV2`, `claimV2`, `createVestingEscrowMetadata`, `getEscrow` and `getRootEscrow`.
+- Address, token and transfer hook helpers.
