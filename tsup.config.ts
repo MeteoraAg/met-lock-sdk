@@ -5,5 +5,6 @@ export default defineConfig({
   format: ["esm", "cjs"],
   target: "es2020",
   dts: true,
+  sourcemap: false,
   clean: true,
 });
