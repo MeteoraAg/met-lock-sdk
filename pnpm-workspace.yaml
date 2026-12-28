@@ -1,3 +1,5 @@
 # only resolve versions published at least a week ago (in minutes), a compromised release is
 # usually caught and unpublished within days
 minimumReleaseAge: 10080
+overrides:
+  esbuild@>=0.27.3 <0.28.1: '>=0.28.1'
