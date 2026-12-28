@@ -2,4 +2,4 @@
 # usually caught and unpublished within days
 minimumReleaseAge: 10080
 overrides:
-  esbuild@>=0.27.3 <0.28.1: '>=0.28.1'
+  esbuild@>=0.27.3 <0.28.1: ">=0.28.1"
