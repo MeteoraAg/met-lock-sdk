@@ -1508,11 +1508,7 @@ vesting escrow or root escrow at an address. `createRootEscrowTree` throws an
 **Example**
 
 ```typescript
-import {
-  address,
-  isSolanaError,
-  SOLANA_ERROR__JSON_RPC__SERVER_ERROR_SEND_TRANSACTION_PREFLIGHT_FAILURE,
-} from "@solana/kit";
+import { address, unwrapSimulationError } from "@solana/kit";
 import {
   isLockerError,
   LOCKER_ERROR__CLAIMING_IS_NOT_FINISHED,
@@ -1526,16 +1522,10 @@ const { instructions } = await client.closeVestingEscrow({
 try {
   await send(instructions, wallet);
 } catch (error) {
-  // A transaction that fails in preflight has the program's error as its cause.
-  const cause = isSolanaError(
-    error,
-    SOLANA_ERROR__JSON_RPC__SERVER_ERROR_SEND_TRANSACTION_PREFLIGHT_FAILURE,
-  )
-    ? error.cause
-    : error;
   if (
     isLockerError(
-      cause,
+      // A transaction that fails in preflight has the program's error as its cause.
+      unwrapSimulationError(error),
       { instructions },
       LOCKER_ERROR__CLAIMING_IS_NOT_FINISHED,
     )

@@ -66,7 +66,7 @@ export async function resolveTransferHookAccounts(
     { programAddress: hookProgram },
   );
   const listAccount = await fetchEncodedAccount(rpc, list);
-  // The resolver throws for an address that only holds lamports.
+  // The resolver throws for a list that is not initialized.
   const hasList = listAccount.exists && listAccount.data.length > 0;
   const resolved = await Promise.all(
     (hasList ? transfers : []).map(

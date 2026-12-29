@@ -71,7 +71,7 @@ describe("getTransferHookAccounts", () => {
 
   it.each([
     { name: "does not exist", balance: 0n },
-    { name: "only holds lamports", balance: 1_000_000n },
+    { name: "is not initialized", balance: 1_000_000n },
   ])(
     "returns the hook program when the list of extra accounts $name",
     async ({ balance }) => {
