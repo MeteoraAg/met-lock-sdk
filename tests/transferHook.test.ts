@@ -1,5 +1,6 @@
-import { AccountRole, generateKeyPairSigner } from "@solana/kit";
+import { AccountRole, generateKeyPairSigner, lamports } from "@solana/kit";
 import { SYSTEM_PROGRAM_ADDRESS } from "@solana-program/system";
+import { findExtraAccountMetaListPda } from "@solana-program/token-2022";
 import { describe, expect, it } from "vitest";
 import {
   AccountsType,
@@ -68,20 +69,33 @@ describe("getTransferHookAccounts", () => {
     });
   });
 
-  it("returns the hook program when the hook has no list of extra accounts", async () => {
-    const context = await setup();
-    const token = await createTransferHookMint(
-      context.svm,
-      context.creator,
-      TRANSFER_HOOK_COUNTER_PROGRAM_ADDRESS,
-    );
-    expect((await resolve(context, token)).remainingAccounts).toEqual([
-      {
-        address: TRANSFER_HOOK_COUNTER_PROGRAM_ADDRESS,
-        role: AccountRole.READONLY,
-      },
-    ]);
-  });
+  it.each([
+    { name: "does not exist", balance: 0n },
+    { name: "only holds lamports", balance: 1_000_000n },
+  ])(
+    "returns the hook program when the list of extra accounts $name",
+    async ({ balance }) => {
+      const context = await setup();
+      const token = await createTransferHookMint(
+        context.svm,
+        context.creator,
+        TRANSFER_HOOK_COUNTER_PROGRAM_ADDRESS,
+      );
+      if (balance > 0n) {
+        const [list] = await findExtraAccountMetaListPda(
+          { mint: token.mint },
+          { programAddress: TRANSFER_HOOK_COUNTER_PROGRAM_ADDRESS },
+        );
+        context.svm.airdrop(list, lamports(balance));
+      }
+      expect((await resolve(context, token)).remainingAccounts).toEqual([
+        {
+          address: TRANSFER_HOOK_COUNTER_PROGRAM_ADDRESS,
+          role: AccountRole.READONLY,
+        },
+      ]);
+    },
+  );
 
   it("returns nothing when the mint's hook program is not set", async () => {
     const context = await setup();
