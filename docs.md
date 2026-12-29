@@ -213,6 +213,7 @@ if (identifyLockerInstruction(instruction) === LockerInstruction.Claim) {
 - `create_vesting_escrow` and `claim` have no mint account, so their builders
   take `escrowToken`: the escrow's associated token account.
 - Generated builders read nothing and create no token accounts.
+- `VestingEscrowMetadata` has a variable size, so it has no `get<Name>Size()`.
 - Transfer hook accounts are not part of an input. See
   [getTransferHookAccounts](#gettransferhookaccounts).
 - The generated `fetch` and `decode` functions do not check the account's owner
@@ -1507,7 +1508,11 @@ vesting escrow or root escrow at an address. `createRootEscrowTree` throws an
 **Example**
 
 ```typescript
-import { address } from "@solana/kit";
+import {
+  address,
+  isSolanaError,
+  SOLANA_ERROR__JSON_RPC__SERVER_ERROR_SEND_TRANSACTION_PREFLIGHT_FAILURE,
+} from "@solana/kit";
 import {
   isLockerError,
   LOCKER_ERROR__CLAIMING_IS_NOT_FINISHED,
@@ -1521,9 +1526,16 @@ const { instructions } = await client.closeVestingEscrow({
 try {
   await send(instructions, wallet);
 } catch (error) {
+  // A transaction that fails in preflight has the program's error as its cause.
+  const cause = isSolanaError(
+    error,
+    SOLANA_ERROR__JSON_RPC__SERVER_ERROR_SEND_TRANSACTION_PREFLIGHT_FAILURE,
+  )
+    ? error.cause
+    : error;
   if (
     isLockerError(
-      error,
+      cause,
       { instructions },
       LOCKER_ERROR__CLAIMING_IS_NOT_FINISHED,
     )
