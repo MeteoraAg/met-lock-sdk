@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The builders and `getTransferHookAccounts` work for a transfer hook whose list of extra accounts is not initialized. They could throw `Invalid transfer hook validation account`.
-- The example for `isLockerError` in `docs.md` matches a transaction that fails in preflight. Kit reports the program's error as the `cause` of the preflight error, so the earlier example rethrew it. Code that copied it has to pass `error.cause` for a preflight failure.
+- The example for `isLockerError` in `docs.md` matches a transaction that fails in preflight. Kit reports the program's error as the `cause` of the preflight error, so the earlier example rethrew it. Code that copied it has to pass `unwrapSimulationError(error)`.
 
 ## @meteora-ag/met-lock-sdk [2.0.0]
 
