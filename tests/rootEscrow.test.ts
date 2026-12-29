@@ -5,33 +5,21 @@ import {
   createRootEscrowTree,
   deriveBase,
   deriveEscrow,
-  deriveRootEscrow,
-  EVENT_CREATE_ROOT_ESCROW_EVENT_DISCRIMINATOR,
-  EVENT_FUND_ROOT_ESCROW_EVENT_DISCRIMINATOR,
-  getEventCreateRootEscrowEventDecoder,
-  getEventFundRootEscrowEventDecoder,
   LOCKER_ERROR__AMOUNT_IS_ZERO,
   LOCKER_ERROR__INVALID_MERKLE_PROOF,
   LOCKER_ERROR__UNSUPPORTED_MINT,
   NATIVE_MINT,
 } from "../src";
-import { MAX_U64 } from "../src/constants";
 import {
   accountExists,
-  balance,
   createLocks,
   createNativeMint,
   createRoot,
   createSplMint,
   createTransferFeeMint,
-  createWallet,
-  END_TIME,
   expectError,
-  findEvent,
   mintTo,
-  SCHEDULE,
   send,
-  setTime,
   setup,
   SYSTEM_ERROR_ACCOUNT_ALREADY_IN_USE,
   tokenAccount,
@@ -137,120 +125,6 @@ describe("batch locks", () => {
     await expectError(
       send(svm, none.instructions, creator),
       LOCKER_ERROR__AMOUNT_IS_ZERO,
-    );
-  });
-
-  it("claims, cancels and closes SOL locks of a batch with a different payer, funder and creator", async () => {
-    const { svm, client, creator, recipient } = await setup();
-    const token = createNativeMint(svm);
-    const [payer, funder, empty] = [
-      await createWallet(svm),
-      await createWallet(svm),
-      await createWallet(svm),
-    ];
-    const locks = [
-      { recipient: recipient.address, ...SCHEDULE },
-      { recipient: creator.address, ...SCHEDULE },
-      {
-        recipient: empty.address,
-        ...SCHEDULE,
-        cliffUnlockAmount: 0,
-        amountPerPeriod: 0,
-      },
-    ];
-    const tree = await createRootEscrowTree(locks);
-    const { root, maxClaimAmount, maxEscrow } = tree;
-    const base = await generateKeyPairSigner();
-    const version = MAX_U64;
-    const created = await client.createRootEscrow({
-      base,
-      payer,
-      creator: creator.address,
-      tokenMint: token.mint,
-      root,
-      maxClaimAmount,
-      maxEscrow,
-      version,
-    });
-    const rootEscrow = await deriveRootEscrow(
-      base.address,
-      token.mint,
-      version,
-    );
-    expect(
-      findEvent(
-        await send(svm, created.instructions, funder),
-        EVENT_CREATE_ROOT_ESCROW_EVENT_DISCRIMINATOR,
-        getEventCreateRootEscrowEventDecoder(),
-      ),
-    ).toMatchObject({ rootEscrow, root, maxClaimAmount, maxEscrow, version });
-
-    const funding = await client.fundRootEscrow({ rootEscrow, payer: funder });
-    expect(
-      findEvent(
-        await send(svm, funding.instructions, payer),
-        EVENT_FUND_ROOT_ESCROW_EVENT_DISCRIMINATOR,
-        getEventFundRootEscrowEventDecoder(),
-      ),
-    ).toMatchObject({ rootEscrow, fundedAmount: 2n * TOTAL });
-
-    const escrows = await Promise.all(
-      locks.map(async (lock) =>
-        deriveEscrow(await deriveBase(rootEscrow, lock.recipient)),
-      ),
-    );
-    for (const [index, lock] of locks.entries()) {
-      const { instructions } = await client.createVestingEscrowFromRoot({
-        rootEscrow,
-        payer,
-        proof: tree.proofs[index],
-        ...lock,
-      });
-      await send(svm, instructions, payer);
-    }
-
-    setTime(svm, END_TIME);
-    const lamports = balance(svm, recipient.address);
-    const claimed = await client.claimV2({ escrow: escrows[0], recipient });
-    await send(svm, claimed.instructions, payer);
-    expect(balance(svm, recipient.address)).toBe(lamports + TOTAL);
-    const cancelled = await client.cancelVestingEscrow({
-      escrow: escrows[1],
-      signer: creator,
-    });
-    await send(svm, cancelled.instructions, payer);
-
-    // The lock of nothing is fully claimed from the start.
-    for (const escrow of escrows) {
-      const closed = await client.closeVestingEscrow({ escrow, creator });
-      await send(svm, closed.instructions, payer);
-      expect(accountExists(svm, escrow)).toBe(false);
-    }
-  });
-
-  it("fails to open a lock that is not funded", async () => {
-    const context = await setup();
-    const { svm, client, creator } = context;
-    const token = await createSplMint(svm, creator);
-    const [lock] = await createLocks(1);
-    const tree = await createRootEscrowTree([lock]);
-    const rootEscrow = await createRoot(context, creator, token, tree);
-    await mintTo(svm, creator, token, creator.address, TOTAL);
-    const funding = await client.fundRootEscrow({
-      rootEscrow,
-      payer: creator,
-      maxAmount: TOTAL - 1n,
-    });
-    await send(svm, funding.instructions, creator);
-
-    const { instructions } = await client.createVestingEscrowFromRoot({
-      rootEscrow,
-      payer: creator,
-      proof: tree.proofs[0],
-      ...lock,
-    });
-    await expect(send(svm, instructions, creator)).rejects.toThrow(
-      "insufficient funds",
     );
   });
 

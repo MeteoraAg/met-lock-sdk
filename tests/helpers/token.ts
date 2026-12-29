@@ -11,17 +11,14 @@ import {
 } from "@solana-program/system";
 import {
   extension,
-  ExtensionType,
   findAssociatedTokenPda,
   getCreateAssociatedTokenIdempotentInstruction,
-  getEnableMemoTransfersInstruction,
   getInitializeMint2Instruction,
   getInitializeTransferFeeConfigInstruction,
   getInitializeTransferHookInstruction,
   getMintEncoder,
   getMintSize,
   getMintToInstruction,
-  getReallocateInstruction,
   getSyncNativeInstruction,
   getTokenDecoder,
   TOKEN_2022_PROGRAM_ADDRESS,
@@ -237,28 +234,6 @@ export async function mintTo(
     authority,
   );
   return account;
-}
-
-/** Makes the owner's Token 2022 account refuse transfers without a memo. */
-export async function requireMemos(
-  svm: LiteSVM,
-  token: TestMint,
-  owner: KeyPairSigner,
-): Promise<void> {
-  const account = await tokenAccount(token, owner.address);
-  await send(
-    svm,
-    [
-      getReallocateInstruction({
-        token: account,
-        payer: owner,
-        owner,
-        newExtensionTypes: [ExtensionType.MemoTransfer],
-      }),
-      getEnableMemoTransfersInstruction({ token: account, owner }),
-    ],
-    owner,
-  );
 }
 
 /** The token balance of an account, 0 when it does not exist. */

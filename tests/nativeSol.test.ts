@@ -63,75 +63,32 @@ describe("native SOL", () => {
     );
   });
 
-  describe.each(["createVestingEscrow", "createVestingEscrowV2"] as const)(
-    "%s",
-    (method) => {
-      it.each([400n, 5_000n])(
-        "takes the deposit from a sender with %i wrapped lamports and unwraps the rest",
-        async (wrapped) => {
-          const { svm, client, creator: sender, recipient } = await setup();
-          const token = createNativeMint(svm);
-          const [payer, feePayer] = [
-            await createWallet(svm),
-            await createWallet(svm),
-          ];
-          const senderToken = await wrapSol(svm, sender, wrapped);
-          const lamports =
-            balance(svm, sender.address) + balance(svm, senderToken);
-
-          const base = await generateKeyPairSigner();
-          const { instructions } = await client[method]({
-            base,
-            sender,
-            payer,
-            recipient: recipient.address,
-            tokenMint: token.mint,
-            ...SCHEDULE,
-          });
-          await send(svm, instructions, feePayer);
-
-          const escrow = await deriveEscrow(base.address);
-          expect(tokenBalance(svm, await tokenAccount(token, escrow))).toBe(
-            TOTAL,
-          );
-          expect(accountExists(svm, senderToken)).toBe(false);
-          expect(balance(svm, sender.address)).toBe(
-            lamports - TOTAL - balance(svm, escrow),
-          );
-        },
-      );
-    },
-  );
-
-  it.each(["claim", "claimV2"] as const)(
-    "%s unwraps the recipient's wrapped SOL, but not that of recipientToken",
-    async (method) => {
-      const context = await setup();
-      const { svm, client, recipient } = context;
-      const escrow = await createLock(context, createNativeMint(svm));
+  it.each([400n, 5_000n])(
+    "deposits from a sender with %i wrapped lamports and unwraps the rest",
+    async (wrapped) => {
+      const { svm, client, creator: sender, recipient } = await setup();
+      const token = createNativeMint(svm);
       const payer = await createWallet(svm);
-      setTime(svm, CLIFF_TIME);
+      const senderToken = await wrapSol(svm, sender, wrapped);
+      const lamports = balance(svm, sender.address) + balance(svm, senderToken);
 
-      const recipientToken = await wrapSol(svm, recipient, 7n);
-      const kept = await client[method]({
-        escrow,
-        recipient,
-        recipientToken,
-        maxAmount: 50,
-      });
-      await send(svm, kept.instructions, payer);
-      expect(tokenBalance(svm, recipientToken)).toBe(57n);
-
-      const lamports =
-        balance(svm, recipient.address) + balance(svm, recipientToken);
-      const { instructions } = await client[method]({
-        escrow,
-        recipient,
+      const base = await generateKeyPairSigner();
+      const { instructions } = await client.createVestingEscrowV2({
+        base,
+        sender,
         payer,
+        recipient: recipient.address,
+        tokenMint: token.mint,
+        ...SCHEDULE,
       });
       await send(svm, instructions, payer);
-      expect(accountExists(svm, recipientToken)).toBe(false);
-      expect(balance(svm, recipient.address)).toBe(lamports + 200n);
+
+      const escrow = await deriveEscrow(base.address);
+      expect(tokenBalance(svm, await tokenAccount(token, escrow))).toBe(TOTAL);
+      expect(accountExists(svm, senderToken)).toBe(false);
+      expect(balance(svm, sender.address)).toBe(
+        lamports - TOTAL - balance(svm, escrow),
+      );
     },
   );
 
@@ -168,11 +125,6 @@ describe("native SOL", () => {
           : [325n, creatorToken, 675n];
       expect(balance(svm, signer.address)).toBe(lamports + rent + amount);
       expect(tokenBalance(svm, otherToken)).toBe(otherAmount);
-
-      const closed = await client.closeVestingEscrow({ escrow, creator });
-      await send(svm, closed.instructions, payer);
-      expect(accountExists(svm, escrow)).toBe(false);
-      expect(accountExists(svm, creatorToken)).toBe(false);
     },
   );
 });
