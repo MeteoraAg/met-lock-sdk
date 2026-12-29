@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- The builders and `getTransferHookAccounts` work for a mint whose transfer hook has no list of extra accounts when the address of that list holds lamports. They threw `Invalid transfer hook validation account`.
+- The builders and `getTransferHookAccounts` work for every mint whose transfer hook has no list of extra accounts. They threw `Invalid transfer hook validation account` for some of them.
 - The example for `isLockerError` in `docs.md` matches a transaction that fails in preflight. Kit reports the program's error as the `cause` of the preflight error, so the earlier example rethrew it. Code that copied it has to pass `error.cause` for a preflight failure.
 
 ## @meteora-ag/met-lock-sdk [2.0.0]
