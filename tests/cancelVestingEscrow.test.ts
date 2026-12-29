@@ -23,6 +23,7 @@ import {
   setupLock,
   tokenAccount,
   tokenBalance,
+  TOTAL,
 } from "./helpers";
 
 describe("cancelVestingEscrow", () => {
@@ -92,6 +93,44 @@ describe("cancelVestingEscrow", () => {
       }
     },
   );
+
+  it.each([
+    { name: "before the cliff", time: CLIFF_TIME - 1n, claimable: 0n },
+    { name: "after the end", time: END_TIME + DAY, claimable: TOTAL },
+  ])("splits a lock $name", async ({ time, claimable }) => {
+    const { svm, client, creator, recipient, token, escrow } =
+      await setupLock();
+    setTime(svm, time);
+    const { instructions } = await client.cancelVestingEscrow({
+      escrow,
+      signer: creator,
+    });
+    await send(svm, instructions, creator);
+    expect(
+      tokenBalance(svm, await tokenAccount(token, recipient.address)),
+    ).toBe(claimable);
+    expect(tokenBalance(svm, await tokenAccount(token, creator.address))).toBe(
+      TOTAL - claimable,
+    );
+  });
+
+  it("cancels a fully claimed lock", async () => {
+    const { svm, client, creator, recipient, token, escrow } =
+      await setupLock();
+    setTime(svm, END_TIME);
+    const claimed = await client.claimV2({ escrow, recipient });
+    await send(svm, claimed.instructions, recipient);
+
+    const { instructions } = await client.cancelVestingEscrow({
+      escrow,
+      signer: recipient,
+    });
+    await send(svm, instructions, recipient);
+    expect((await client.getEscrow(escrow)).cancelledAt).toBe(END_TIME);
+    expect(tokenBalance(svm, await tokenAccount(token, creator.address))).toBe(
+      0n,
+    );
+  });
 
   it("sends the rent of the escrow's token account to rentReceiver", async () => {
     const { svm, client, creator, token, escrow } = await setupLock();

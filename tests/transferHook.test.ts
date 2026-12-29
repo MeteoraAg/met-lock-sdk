@@ -18,6 +18,7 @@ import {
   createWallet,
   END_TIME,
   mintTo,
+  requireOwnerAccounts,
   SCHEDULE,
   send,
   setTime,
@@ -128,6 +129,52 @@ describe("transfer hook locks", () => {
     await send(svm, swept.instructions, creator);
     expect(await transferCount(svm, token.mint)).toBe(7);
     expect(accountExists(svm, other)).toBe(false);
+  });
+
+  it("resolves accounts from the owners of token accounts that do not exist yet", async () => {
+    const context = await setup();
+    const { svm, client, creator: sender } = context;
+    const token = await createTransferCounterMint(svm, sender);
+    await requireOwnerAccounts(svm, token.mint);
+    await mintTo(svm, sender, token, sender.address, TOTAL);
+    const [creator, recipient] = [
+      await createWallet(svm),
+      await createWallet(svm),
+    ];
+    const lock = { recipient: recipient.address, ...SCHEDULE };
+    const tree = await createRootEscrowTree([lock]);
+    const rootEscrow = await createRoot(
+      context,
+      sender,
+      token,
+      tree,
+      creator.address,
+    );
+    const funding = await client.fundRootEscrow({ rootEscrow, payer: sender });
+    await send(svm, funding.instructions, sender);
+    const opened = await client.createVestingEscrowFromRoot({
+      rootEscrow,
+      payer: sender,
+      proof: tree.proofs[0],
+      ...lock,
+    });
+    await send(svm, opened.instructions, sender);
+
+    const escrow = await deriveEscrow(
+      await deriveBase(rootEscrow, recipient.address),
+    );
+    setTime(svm, CLIFF_TIME);
+    const cancelled = await client.cancelVestingEscrow({
+      escrow,
+      signer: recipient,
+    });
+    await send(svm, cancelled.instructions, recipient);
+    expect(
+      tokenBalance(svm, await tokenAccount(token, recipient.address)),
+    ).toBe(250n);
+    expect(tokenBalance(svm, await tokenAccount(token, creator.address))).toBe(
+      750n,
+    );
   });
 
   it("runs the transfer hook and gives the locks to another creator", async () => {

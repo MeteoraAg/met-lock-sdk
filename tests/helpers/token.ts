@@ -5,17 +5,24 @@ import {
   type Instruction,
   type KeyPairSigner,
 } from "@solana/kit";
-import { getCreateAccountInstruction } from "@solana-program/system";
+import {
+  getCreateAccountInstruction,
+  getTransferSolInstruction,
+} from "@solana-program/system";
 import {
   extension,
+  ExtensionType,
   findAssociatedTokenPda,
   getCreateAssociatedTokenIdempotentInstruction,
+  getEnableMemoTransfersInstruction,
   getInitializeMint2Instruction,
   getInitializeTransferFeeConfigInstruction,
   getInitializeTransferHookInstruction,
   getMintEncoder,
   getMintSize,
   getMintToInstruction,
+  getReallocateInstruction,
+  getSyncNativeInstruction,
   getTokenDecoder,
   TOKEN_2022_PROGRAM_ADDRESS,
   TOKEN_PROGRAM_ADDRESS,
@@ -161,6 +168,39 @@ export function createNativeMint(svm: LiteSVM): TestMint {
   return { mint: NATIVE_MINT, tokenProgram: TOKEN_PROGRAM_ADDRESS };
 }
 
+/** Adds `amount` to the owner's wrapped SOL account. */
+export async function wrapSol(
+  svm: LiteSVM,
+  owner: KeyPairSigner,
+  amount: bigint,
+): Promise<Address> {
+  const tokenProgram = TOKEN_PROGRAM_ADDRESS;
+  const account = await tokenAccount(
+    { mint: NATIVE_MINT, tokenProgram },
+    owner.address,
+  );
+  await send(
+    svm,
+    [
+      getCreateAssociatedTokenIdempotentInstruction({
+        payer: owner,
+        ata: account,
+        owner: owner.address,
+        mint: NATIVE_MINT,
+        tokenProgram,
+      }),
+      getTransferSolInstruction({
+        source: owner,
+        destination: account,
+        amount,
+      }),
+      getSyncNativeInstruction({ account }, { programAddress: tokenProgram }),
+    ],
+    owner,
+  );
+  return account;
+}
+
 export async function tokenAccount(
   { mint, tokenProgram }: TestMint,
   owner: Address,
@@ -197,6 +237,28 @@ export async function mintTo(
     authority,
   );
   return account;
+}
+
+/** Makes the owner's Token 2022 account refuse transfers without a memo. */
+export async function requireMemos(
+  svm: LiteSVM,
+  token: TestMint,
+  owner: KeyPairSigner,
+): Promise<void> {
+  const account = await tokenAccount(token, owner.address);
+  await send(
+    svm,
+    [
+      getReallocateInstruction({
+        token: account,
+        payer: owner,
+        owner,
+        newExtensionTypes: [ExtensionType.MemoTransfer],
+      }),
+      getEnableMemoTransfersInstruction({ token: account, owner }),
+    ],
+    owner,
+  );
 }
 
 /** The token balance of an account, 0 when it does not exist. */

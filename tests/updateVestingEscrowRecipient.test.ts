@@ -1,18 +1,27 @@
 import { generateKeyPairSigner } from "@solana/kit";
 import { describe, expect, it } from "vitest";
 import {
+  EVENT_UPDATE_VESTING_ESCROW_RECIPIENT_EVENT_DISCRIMINATOR,
+  getEventUpdateVestingEscrowRecipientEventDecoder,
   LOCKER_ERROR__ALREADY_CANCELLED,
   LOCKER_ERROR__NOT_PERMIT_TO_DO_THIS_ACTION,
   UpdateRecipientMode,
 } from "../src";
 import {
   ANCHOR_ACCOUNT_NOT_INITIALIZED,
+  ANCHOR_CONSTRAINT_HAS_ONE,
   attachMetadata,
   createWallet,
+  END_TIME,
   expectError,
+  findEvent,
   METADATA,
   send,
+  setTime,
   setupLock,
+  tokenAccount,
+  tokenBalance,
+  TOTAL,
 } from "./helpers";
 
 describe("updateVestingEscrowRecipient", () => {
@@ -73,6 +82,49 @@ describe("updateVestingEscrowRecipient", () => {
     expect((await client.getEscrowMetadata(escrow))?.recipientEmail).toBe(
       "a-longer-address@example.com",
     );
+  });
+
+  it("shortens the email and lets only the new recipient claim", async () => {
+    const context = await setupLock();
+    const { svm, client, recipient, token, escrow } = context;
+    await attachMetadata(context, escrow);
+    const newRecipient = await createWallet(svm);
+
+    const { instructions } = await client.updateVestingEscrowRecipient({
+      escrow,
+      signer: recipient,
+      newRecipient: newRecipient.address,
+      newRecipientEmail: "",
+    });
+    const result = await send(svm, instructions, recipient);
+    expect(
+      findEvent(
+        result,
+        EVENT_UPDATE_VESTING_ESCROW_RECIPIENT_EVENT_DISCRIMINATOR,
+        getEventUpdateVestingEscrowRecipientEventDecoder(),
+      ),
+    ).toMatchObject({
+      escrow,
+      signer: recipient.address,
+      oldRecipient: recipient.address,
+      newRecipient: newRecipient.address,
+    });
+    expect(await client.getEscrowMetadata(escrow)).toMatchObject({
+      ...METADATA,
+      recipientEmail: "",
+    });
+
+    setTime(svm, END_TIME);
+    const refused = await client.claimV2({ escrow, recipient });
+    await expectError(
+      send(svm, refused.instructions, recipient),
+      ANCHOR_CONSTRAINT_HAS_ONE,
+    );
+    const claimed = await client.claimV2({ escrow, recipient: newRecipient });
+    await send(svm, claimed.instructions, newRecipient);
+    expect(
+      tokenBalance(svm, await tokenAccount(token, newRecipient.address)),
+    ).toBe(TOTAL);
   });
 
   it("keeps the email without newRecipientEmail", async () => {

@@ -3,13 +3,19 @@ import {
   calculateTotalLockedVestingAmount,
   getClaimableAmount,
   getUnlockedAmount,
+  type VestingSchedule,
 } from "../src";
+import { MAX_U64 } from "../src/constants";
 import {
   CLIFF_TIME,
+  createLock,
+  createSplMint,
   DAY,
   END_TIME,
+  mintTo,
   send,
   setTime,
+  setup,
   setupLock,
   START_TIME,
   tokenAccount,
@@ -37,6 +43,80 @@ describe("vesting amounts", () => {
       END_TIME,
       END_TIME + DAY,
     ]) {
+      setTime(svm, time);
+      const state = await client.getEscrow(escrow);
+      const before = tokenBalance(svm, recipientToken);
+      const claimed = await client.claimV2({ escrow, recipient });
+      await send(svm, claimed.instructions, recipient);
+      const paid = tokenBalance(svm, recipientToken);
+      expect(getClaimableAmount(state, time)).toBe(paid - before);
+      expect(getUnlockedAmount(state, time)).toBe(paid);
+    }
+  });
+
+  it.each<{
+    name: string;
+    schedule: Partial<VestingSchedule>;
+    times: bigint[];
+  }>([
+    {
+      name: "no cliff amount",
+      schedule: { cliffUnlockAmount: 0n },
+      times: [CLIFF_TIME, CLIFF_TIME + DAY - 1n, CLIFF_TIME + DAY],
+    },
+    {
+      name: "one period",
+      schedule: { numberOfPeriod: 1n },
+      times: [CLIFF_TIME, CLIFF_TIME + DAY - 1n, CLIFF_TIME + DAY, END_TIME],
+    },
+    {
+      name: "nothing to unlock",
+      schedule: { cliffUnlockAmount: 0n, numberOfPeriod: 0n },
+      times: [CLIFF_TIME, END_TIME],
+    },
+    {
+      name: "a cliff in the past",
+      schedule: { vestingStartTime: 0, cliffTime: 1, frequency: 3_600 },
+      times: [START_TIME],
+    },
+    {
+      name: "a cliff at the largest u64",
+      schedule: { cliffTime: MAX_U64 },
+      times: [START_TIME, END_TIME],
+    },
+    {
+      name: "the largest u64 at the cliff",
+      schedule: { cliffUnlockAmount: MAX_U64, amountPerPeriod: 0n },
+      times: [CLIFF_TIME - 1n, CLIFF_TIME],
+    },
+    {
+      name: "the largest u64 of periods",
+      schedule: {
+        frequency: 1n,
+        cliffUnlockAmount: 0n,
+        amountPerPeriod: 1n,
+        numberOfPeriod: MAX_U64,
+      },
+      times: [CLIFF_TIME, CLIFF_TIME + 1n, CLIFF_TIME + 10n ** 12n],
+    },
+    {
+      name: "the largest u64 per period",
+      schedule: {
+        cliffUnlockAmount: 0n,
+        amountPerPeriod: MAX_U64,
+        numberOfPeriod: 1n,
+      },
+      times: [CLIFF_TIME + DAY - 1n, CLIFF_TIME + DAY],
+    },
+  ])("matches the program for $name", async ({ schedule, times }) => {
+    const context = await setup();
+    const { svm, client, creator, recipient } = context;
+    const token = await createSplMint(svm, creator);
+    await mintTo(svm, creator, token, creator.address, MAX_U64);
+    const escrow = await createLock(context, token, schedule);
+    const recipientToken = await tokenAccount(token, recipient.address);
+
+    for (const time of times) {
       setTime(svm, time);
       const state = await client.getEscrow(escrow);
       const before = tokenBalance(svm, recipientToken);

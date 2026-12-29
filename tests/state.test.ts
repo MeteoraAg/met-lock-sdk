@@ -45,6 +45,23 @@ describe("getEscrows", () => {
     const [found] = await client.getEscrows({ recipient: other.address });
     expect(found.account).toEqual(await client.getEscrow(third));
   });
+
+  it("returns more than 100 locks, and none before the first", async () => {
+    const context = await setup();
+    const { svm, client, creator, recipient } = context;
+    const filters = { creator: creator.address, recipient: recipient.address };
+    expect(await client.getEscrows()).toEqual([]);
+    expect(await client.getEscrows(filters)).toEqual([]);
+
+    const token = await createSplMint(svm, creator);
+    await mintTo(svm, creator, token, creator.address, 101n * TOTAL);
+    for (let i = 0; i < 101; i++) {
+      await createLock(context, token);
+    }
+    expect(
+      await client.getEscrows({ ...filters, tokenMint: token.mint }),
+    ).toHaveLength(101);
+  });
 });
 
 describe("getEscrow", () => {
