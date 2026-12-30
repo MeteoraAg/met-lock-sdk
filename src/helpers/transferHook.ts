@@ -1,5 +1,6 @@
 import {
   AccountRole,
+  fetchEncodedAccount,
   mergeRoles,
   unwrapOption,
   type AccountMeta,
@@ -9,6 +10,7 @@ import {
 import { SYSTEM_PROGRAM_ADDRESS } from "@solana-program/system";
 import {
   fetchMint,
+  findExtraAccountMetaListPda,
   resolveExtraAccountMetasForExecute,
   TOKEN_2022_PROGRAM_ADDRESS,
 } from "@solana-program/token-2022";
@@ -59,22 +61,29 @@ export async function resolveTransferHookAccounts(
     return { remainingAccountsInfo: null, remainingAccounts: [] };
   }
 
+  const [list] = await findExtraAccountMetaListPda(
+    { mint },
+    { programAddress: hookProgram },
+  );
+  const listAccount = await fetchEncodedAccount(rpc, list);
+  // The resolver throws for a list that is not initialized.
+  const hasList = listAccount.exists && listAccount.data.length > 0;
   const resolved = await Promise.all(
-    transfers.map(({ source, destination, authority, recipient }) =>
-      resolveExtraAccountMetasForExecute({
-        rpc,
-        transferHookProgramAddress: hookProgram,
-        source,
-        mint,
-        destination,
-        owner: authority,
-        recipient,
-        amount: 0n,
-      }),
+    (hasList ? transfers : []).map(
+      ({ source, destination, authority, recipient }) =>
+        resolveExtraAccountMetasForExecute({
+          rpc,
+          transferHookProgramAddress: hookProgram,
+          source,
+          mint,
+          destination,
+          owner: authority,
+          recipient,
+          amount: 0n,
+        }),
     ),
   );
-  // The resolver returns nothing for a hook without a list of extra accounts,
-  // and the program still needs the hook program itself.
+  // A hook without a list still needs its own program.
   const roles = new Map<Address, AccountRole>([
     [hookProgram, AccountRole.READONLY],
   ]);

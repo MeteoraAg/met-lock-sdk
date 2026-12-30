@@ -101,7 +101,7 @@ describe("getRootEscrow", () => {
 });
 
 describe("RPC requests", () => {
-  it("reads each account a builder needs once", async () => {
+  it("reads no account that a builder does not need", async () => {
     const context = await setup();
     const { svm, client, creator, recipient, requests } = context;
     const spl = await createSplMint(svm, creator);
@@ -120,10 +120,11 @@ describe("RPC requests", () => {
     expect(
       await count(() => client.claimV2({ escrow: splLock, recipient })),
     ).toBe(1);
-    // A transfer hook adds the mint, the list of extra accounts, and the
-    // destination with its mint, which may not exist yet.
+    // A transfer hook adds the mint, the list of extra accounts, which the
+    // resolver reads again, and the destination with its mint, which may not
+    // exist yet.
     expect(
       await count(() => client.claimV2({ escrow: hookLock, recipient })),
-    ).toBe(5);
+    ).toBe(6);
   });
 });

@@ -5,7 +5,10 @@ import {
   type Instruction,
   type KeyPairSigner,
 } from "@solana/kit";
-import { getCreateAccountInstruction } from "@solana-program/system";
+import {
+  getCreateAccountInstruction,
+  getTransferSolInstruction,
+} from "@solana-program/system";
 import {
   extension,
   findAssociatedTokenPda,
@@ -16,6 +19,7 @@ import {
   getMintEncoder,
   getMintSize,
   getMintToInstruction,
+  getSyncNativeInstruction,
   getTokenDecoder,
   TOKEN_2022_PROGRAM_ADDRESS,
   TOKEN_PROGRAM_ADDRESS,
@@ -159,6 +163,39 @@ export function createNativeMint(svm: LiteSVM): TestMint {
     space: BigInt(data.length),
   });
   return { mint: NATIVE_MINT, tokenProgram: TOKEN_PROGRAM_ADDRESS };
+}
+
+/** Adds `amount` to the owner's wrapped SOL account. */
+export async function wrapSol(
+  svm: LiteSVM,
+  owner: KeyPairSigner,
+  amount: bigint,
+): Promise<Address> {
+  const tokenProgram = TOKEN_PROGRAM_ADDRESS;
+  const account = await tokenAccount(
+    { mint: NATIVE_MINT, tokenProgram },
+    owner.address,
+  );
+  await send(
+    svm,
+    [
+      getCreateAssociatedTokenIdempotentInstruction({
+        payer: owner,
+        ata: account,
+        owner: owner.address,
+        mint: NATIVE_MINT,
+        tokenProgram,
+      }),
+      getTransferSolInstruction({
+        source: owner,
+        destination: account,
+        amount,
+      }),
+      getSyncNativeInstruction({ account }, { programAddress: tokenProgram }),
+    ],
+    owner,
+  );
+  return account;
 }
 
 export async function tokenAccount(
